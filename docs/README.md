@@ -2,24 +2,26 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/solsw/slicehelper.svg)](https://pkg.go.dev/github.com/solsw/slicehelper)
 [![GitHub](https://img.shields.io/badge/github--green?logo=github)](https://github.com/solsw/slicehelper)
 
-Generic helpers for Go's [slice](https://go.dev/ref/spec#Slice_types).
+Generic helpers for reversing, sorting, trimming, splitting, and transforming
+Go slices. The generic slice parameters also accept named slice types.
 
 ## Installation
+
+Requires Go 1.27 or later and uses only the Go standard library.
 
 ```sh
 go get github.com/solsw/slicehelper
 ```
 
-## Result and the input slice
-
-The functions differ in how their result relates to the input slice:
+## How results relate to the input slice
 
 | Behaviour | Functions |
 | --- | --- |
-| Always return a newly allocated slice | `ReverseNew`, `Project` |
-| Return a new slice, or the input unchanged when there is nothing to do | `Filter` |
+| Return an independent slice when the result is non-nil | `ReverseNew`, `Project` |
+| Return the input for a nil slice or nil predicate, otherwise return an independent slice | `Filter` |
 | Return a subslice sharing the input's backing array | `TrimStart`, `TrimEnd`, `Trim` |
 | Modify the input in place | `RemoveInPlace`, `SortDesc` |
+| Return partition boundaries using only the slice length | `Split` |
 
 ## Functions
 
@@ -60,12 +62,15 @@ func Trim[S ~[]E, E any](s S, pred func(E) bool) S
 
 Remove the leading (`TrimStart`), trailing (`TrimEnd`), or both leading and
 trailing (`Trim`) elements of `s` that satisfy `pred`. The result is a subslice
-that shares `s` backing array. If `s` is nil or empty or `pred` is nil, `s` is
+that shares the backing array of `s`. If `s` is nil or empty or `pred` is nil, `s` is
 returned.
 
 ```go
 blank := func(s string) bool { return s == "" }
-slicehelper.Trim([]string{"", "a", "", "b", ""}, blank) // [a "" b]
+words := []string{"", "a", "", "b", ""}
+slicehelper.TrimStart(words, blank) // []string{"a", "", "b", ""}
+slicehelper.TrimEnd(words, blank)   // []string{"", "a", "", "b"}
+slicehelper.Trim(words, blank)      // []string{"a", "", "b"}
 ```
 
 ### Split
@@ -74,16 +79,21 @@ slicehelper.Trim([]string{"", "a", "", "b", ""}, blank) // [a "" b]
 func Split(length, n int) ([]int, error)
 ```
 
-Splits a sequence of ints `[0..length-1]` (the indexes of a slice of length
-`length`) into `n` as-equal-as-possible integer parts. `length` and `n` must be
-greater than 1, and `length` must not be less than `n`. The result holds the
-start indexes of the parts plus `length`, so each consecutive pair can be used
-as `low` and `high` indices for subslicing. Intended for splitting a slice for
-(parallel) processing of the parts.
+Returns `n+1` boundaries for dividing a slice of length `length` into `n`
+contiguous parts. The first boundary is zero and the last is `length`. Each
+part has `length/n` elements, with one extra element in each of the first
+`length%n` parts. The function allocates only the boundary slice. It returns
+an error unless `2 <= n && n <= length`.
 
 ```go
-ii, _ := slicehelper.Split(8, 3) // [0 3 6 8]
-// parts: s[0:3], s[3:6], s[6:8]
+values := []int{1, 2, 3, 4, 5, 6, 7, 8}
+bounds, _ := slicehelper.Split(len(values), 3) // [0 3 6 8]
+for i := 0; i < len(bounds)-1; i++ {
+	fmt.Println(values[bounds[i]:bounds[i+1]])
+}
+// [1 2 3]
+// [4 5 6]
+// [7 8]
 ```
 
 ### RemoveInPlace
@@ -92,12 +102,13 @@ ii, _ := slicehelper.Split(8, 3) // [0 3 6 8]
 func RemoveInPlace[S ~[]E, E any](s S, idx int) (S, error)
 ```
 
-Removes the element at index `idx` from `s`. `s` is modified in place and the
-resulting (shortened) slice is returned. Returns an error for a nil/empty slice
-or an out-of-range index.
+Removes the element at `idx` and shifts the following elements left. Assign the
+returned slice to keep its shorter length. A nil or empty slice, or an index
+outside `0 <= idx && idx < len(s)`, yields a nil slice and an error.
 
 ```go
-r, _ := slicehelper.RemoveInPlace([]int{1, 2, 3}, 1) // [1 3]
+values := []int{1, 2, 3}
+values, _ = slicehelper.RemoveInPlace(values, 1) // [1 3]
 ```
 
 ### Project
@@ -107,8 +118,8 @@ func Project[S ~[]Es, R ~[]Er, Es, Er any](s S, proj func(Es) Er) R
 ```
 
 Projects the elements of `s` into a new slice with the help of `proj`. If `s`
-is nil or `proj` is nil, nil is returned. The result element type cannot be
-inferred, so it must be supplied explicitly.
+is nil or `proj` is nil, nil is returned. Supply the input and result slice
+types as type arguments. Go infers their element types.
 
 ```go
 lengths := slicehelper.Project[[]string, []int](
@@ -123,8 +134,10 @@ lengths := slicehelper.Project[[]string, []int](
 func Filter[S ~[]E, E any](s S, pred func(E) bool) S
 ```
 
-Returns a new slice containing only the elements of `s` that satisfy `pred`. If
-`s` is nil, nil is returned. If `pred` is nil, `s` is returned.
+Returns the elements of `s` that satisfy `pred`, in their original order.
+A nil slice yields nil. A nil predicate returns `s` itself. With a non-nil
+slice and predicate, the result has independent storage, even when `s` is
+empty and has spare capacity.
 
 ```go
 slicehelper.Filter([]int{1, 2, 3, 4}, func(i int) bool { return i%2 == 0 }) // [2 4]

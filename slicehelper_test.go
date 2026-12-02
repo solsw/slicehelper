@@ -259,6 +259,15 @@ func TestSplit(t *testing.T) {
 	}
 }
 
+func TestSplitAllocations(t *testing.T) {
+	allocs := testing.AllocsPerRun(100, func() {
+		_, _ = Split(1024, 1024)
+	})
+	if allocs > 1 {
+		t.Errorf("Split used %v allocations per call, want at most 1", allocs)
+	}
+}
+
 func TestRemoveInPlace_int(t *testing.T) {
 	type args struct {
 		s   []int
@@ -382,6 +391,15 @@ func TestProject_string_int(t *testing.T) {
 				t.Errorf("Project() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestFilterEmptySliceWithSpareCapacity(t *testing.T) {
+	source := []int{42}
+	result := Filter(source[:0], func(int) bool { return true })
+	result = append(result, 7)
+	if source[0] != 42 {
+		t.Errorf("appending to Filter result %v overwrote source: got %v, want [42]", result, source)
 	}
 }
 

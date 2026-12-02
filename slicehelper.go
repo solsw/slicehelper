@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"slices"
-
-	"github.com/solsw/mathhelper"
 )
 
 // ReverseNew returns new slice containing the reversed elements of 's'.
@@ -42,7 +40,7 @@ func TrimStart[S ~[]E, E any](s S, pred func(E) bool) S {
 	return s[beg:]
 }
 
-// TrimEnd removes all the elements from 's' that satisfy 'pred'.
+// TrimEnd removes all the trailing elements from 's' that satisfy 'pred'.
 // The result is a subslice that shares 's' backing array.
 // If 's' is nil or empty or 'pred' is nil, 's' is returned.
 func TrimEnd[S ~[]E, E any](s S, pred func(E) bool) S {
@@ -64,11 +62,13 @@ func Trim[S ~[]E, E any](s S, pred func(E) bool) S {
 }
 
 // Split splits a sequence of ints [0..'length'-1] (indexes of a slice
-// with length 'length') into 'n' as equal as possible integer parts.
+// with length 'length') into 'n' as equal in length as possible integer parts.
 // 'length' and 'n' must be greater than 1. 'length' must not be less than 'n'.
-// The result contains start indexes of the parts and 'length', so each consecutive pair
-// of the result's elements may be used as 'low' and 'high' indices for subslicing
-// (see TestSplit for example).
+//
+// The result is a slice of 'n'+1 integers, where the first 'n' elements are
+// the start indexes of the parts and the last element is 'length'.
+// So each consecutive pair of the result's elements may be used as
+// 'low' and 'high' indices for subslicing (see TestSplit for example).
 // Function is intended for splitting a slice for (parallel) processing of the parts.
 func Split(length, n int) ([]int, error) {
 	if length <= 1 {
@@ -80,14 +80,13 @@ func Split(length, n int) ([]int, error) {
 	if length < n {
 		return nil, errors.New("length less than parts number")
 	}
-	ii := []int{0}
-	last := 0
-	pp, _ := mathhelper.Split(length, n)
-	for _, p := range pp {
-		last += p
-		ii = append(ii, last)
+	bounds := make([]int, n+1)
+	width, extra := length/n, length%n
+	for i := 1; i < len(bounds); i++ {
+		// The first extra parts each contain one additional element.
+		bounds[i] = i*width + min(i, extra)
 	}
-	return ii, nil
+	return bounds, nil
 }
 
 // RemoveInPlace removes in place from 's' the element at the specified index.
@@ -122,10 +121,7 @@ func Project[S ~[]Es, R ~[]Er, Es, Er any](s S, proj func(Es) Er) R {
 // If 's' is nil, nil is returned.
 // If 'pred' is nil, 's' is returned.
 func Filter[S ~[]E, E any](s S, pred func(E) bool) S {
-	if s == nil {
-		return nil
-	}
-	if len(s) == 0 || pred == nil {
+	if s == nil || pred == nil {
 		return s
 	}
 	ss := make(S, 0, len(s))
